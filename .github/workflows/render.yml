@@ -1,0 +1,63 @@
+name: Render 3D Stickman Video
+
+on:
+  workflow_dispatch:
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ffmpeg and Chromium runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libxshmfence1 fonts-liberation libasound2t64 || \
+          sudo apt-get install -y ffmpeg libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libxshmfence1 fonts-liberation libasound2
+
+      - name: Install Python dependencies
+        run: python3 -m pip install --no-cache-dir numpy scipy faster-whisper
+
+      - name: Install Node dependencies and verify TypeScript
+        run: |
+          npm install
+          npx tsc --noEmit
+          npx remotion browser ensure
+
+      - name: Extract word timings (stt.py)
+        run: |
+          mkdir -p voice out audio/out
+          python3 scripts/stt.py voice.wav voice/words.json id "Joseph Stalin, Georgia, pendeta, Bolshevik, Lenin, Revolusi Rusia, Uni Soviet, Nazi Jerman, Perang Dunia II, superpower, 1878, 1953"
+
+      - name: Synthesize soundtrack and SFX (film_audio.py)
+        run: python3 audio/film_audio.py
+
+      - name: Render 3D video (1080x1920, 30 fps, swangle)
+        env:
+          NO_MUX: "1"
+        run: node scripts/render.mjs out/stalin_video.mp4 1
+
+      - name: Combine video and audio with ffmpeg
+        run: |
+          ffmpeg -y -v error -i out/stalin_video.mp4 -i audio/out/mix.wav -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 320k -shortest out/napoleon_final.mp4
+          ffprobe -v error -show_entries format=duration -show_entries stream=codec_name,width,height -of default=noprint_wrappers=1 out/napoleon_final.mp4
+
+      - name: Upload rendered video artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: napoleon_final
+          path: out/napoleon_final.mp4
+          if-no-files-found: error
